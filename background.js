@@ -1,8 +1,10 @@
 const IPAD_MINI_UA = "Mozilla/5.0 (iPad; CPU OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1";
 const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
 
+const extApi = (typeof browser !== "undefined" && browser.declarativeNetRequest) ? browser : chrome;
+
 function setupRules() {
-  chrome.declarativeNetRequest.updateDynamicRules({
+  const _p = extApi.declarativeNetRequest.updateDynamicRules({
     removeRuleIds: [1, 2],
     addRules: [
       {
@@ -52,13 +54,14 @@ function setupRules() {
       }
     ]
   });
+  if (_p && typeof _p.catch === "function") _p.catch(() => {});
 }
 
-chrome.runtime.onInstalled.addListener(setupRules);
-chrome.runtime.onStartup.addListener(setupRules);
+extApi.runtime.onInstalled.addListener(setupRules);
+extApi.runtime.onStartup.addListener(setupRules);
 setupRules();
 
-chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+extApi.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.action === "downgradeQr") {
     handleDowngrade(msg.qrUrl).then(sendResponse).catch(err => {
       sendResponse({ ok: false, error: String(err) });

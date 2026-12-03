@@ -50,23 +50,46 @@
     btn.onclick = runDowngrade;
   }
 
+  // Firefox port: Firefox has no BarcodeDetector, so decode with the
+  // bundled jsQR (jsQR.js, loaded before this script) when it's absent.
+  // The original BarcodeDetector path is kept for Chromium.
+  function drawToCanvas(el) {
+    const c = document.createElement("canvas");
+    c.width = el.naturalWidth || el.width || el.clientWidth || 300;
+    c.height = el.naturalHeight || el.height || el.clientHeight || 300;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    ctx.fillStyle = "#fff";
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.drawImage(el, 0, 0, c.width, c.height);
+    return { canvas: c, ctx };
+  }
+
   async function extractQrUrlFromPage() {
+    const mediaEls = Array.from(document.querySelectorAll("img, canvas"));
     if ("BarcodeDetector" in window) {
       const detector = new BarcodeDetector({ formats: ["qr_code"] });
-      const mediaEls = Array.from(document.querySelectorAll("img, canvas"));
       for (const el of mediaEls) {
         try {
           if (el.clientWidth > 80 && el.clientHeight > 80) {
-            const c = document.createElement("canvas");
-            c.width = el.naturalWidth || el.clientWidth || 300;
-            c.height = el.naturalHeight || el.clientHeight || 300;
-            const ctx = c.getContext("2d");
-            ctx.fillStyle = "#fff";
-            ctx.fillRect(0, 0, c.width, c.height);
-            ctx.drawImage(el, 0, 0, c.width, c.height);
-            const codes = await detector.detect(c);
+            const { canvas } = drawToCanvas(el);
+            const codes = await detector.detect(canvas);
             if (codes && codes.length > 0 && codes[0].rawValue) {
               return codes[0].rawValue;
+            }
+          }
+        } catch (e) {}
+      }
+    } else if (typeof jsQR === "function") {
+      for (const el of mediaEls) {
+        try {
+          if (el.clientWidth > 80 && el.clientHeight > 80) {
+            const { canvas, ctx } = drawToCanvas(el);
+            const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const code = jsQR(imageData.data, canvas.width, canvas.height, {
+              inversionAttempts: "attemptBoth",
+            });
+            if (code && code.data) {
+              return code.data;
             }
           }
         } catch (e) {}
@@ -90,7 +113,8 @@
       const qrUrl = await extractQrUrlFromPage();
       statusEl.textContent = "已提取二维码，正在后台注入 [3,null,4]...";
 
-      const res = await chrome.runtime.sendMessage({ action: "downgradeQr", qrUrl });
+      const extApi = (typeof browser !== "undefined" && browser.runtime) ? browser : chrome;
+      const res = await extApi.runtime.sendMessage({ action: "downgradeQr", qrUrl });
       if (!res || !res.ok) {
         throw new Error(res ? res.error : "后台请求失败");
       }
